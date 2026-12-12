@@ -54,7 +54,13 @@ Hooks live under `nanocoder.hooks` in `agents.config.json`, keyed by lifecycle p
           "command": ".nanocoder/hooks/guard.sh"
         }
       ],
-      "session-start": [{"command": "git log --oneline -5"}]
+      "session-start": [{"command": "git log --oneline -5"}],
+      "notification": [
+        {
+          "matchTools": ["toolConfirmation"],
+          "command": "curl -d \"$NANOCODER_NOTIFICATION_MESSAGE\" ntfy.sh/mytopic"
+        }
+      ]
     }
   }
 }
@@ -65,7 +71,7 @@ Every hook is one object with:
 | Field | Required | Meaning |
 |-------|----------|---------|
 | `command` | yes | Shell command to run. Runs through `sh -c` (`cmd.exe` on Windows). |
-| `matchTools` | no | Tool names this hook applies to. A single string is accepted as a one-item list. Omitted means every tool; an empty list also means every tool and logs a warning. Ignored by non-tool events. |
+| `matchTools` | no | Tool names this hook applies to (notification types for the `notification` event). A single string is accepted as a one-item list. Omitted means every tool/notification type; an empty list also means every and logs a warning. Ignored by other non-tool events. |
 | `matchPaths` | no | Globs the acted-on file must match. A single string is accepted as a one-item list. Omitted means every file. See [Scoping by file](#scoping-by-file). |
 | `timeout` | no | Milliseconds before the hook is killed. Defaults to 30000, except `session-end` (see below). |
 | `name` | no | Label shown in transcripts, error messages, and `/doctor`. Defaults to the command. |
@@ -97,7 +103,7 @@ The patterns use the same dialect as [skill subscriptions](skills.md#event-subsc
 
 Two behaviours are worth knowing:
 
-- **A hook scoped by path does not fire for tools that touch no file.** `matchPaths` is a question about a file, so `execute_bash` — which has none — is excluded rather than waved through. This is the opposite of an omitted `matchTools`, which widens to every tool. Events with no file at all (`session-start`, `session-end`, `user-prompt-submit`, `pre-compact`, `turn-end`, `subagent-end`) ignore `matchPaths` entirely.
+- **A hook scoped by path does not fire for tools that touch no file.** `matchPaths` is a question about a file, so `execute_bash` — which has none — is excluded rather than waved through. This is the opposite of an omitted `matchTools`, which widens to every tool. Events with no file at all (`session-start`, `session-end`, `user-prompt-submit`, `pre-compact`, `turn-end`, `subagent-end`, `notification`) ignore `matchPaths` entirely.
 - **Absolute paths are also matched relative to the project root.** The model chooses whether to write `src/a.ts` or `/home/you/proj/src/a.ts` for the same edit, so a root-anchored pattern like `src/**` matches both spellings. Patterns starting with `**/` already match either way.
 
 **Project config wins outright — hooks are not merged.** Like the rest of `agents.config.json`, the nearest `hooks` block replaces the one above it rather than combining with it. A project that defines any hook at all disables *every* global hook, including a global `pre-tool-use` policy. If you rely on a global rule, repeat it in the projects that define their own hooks.
@@ -114,6 +120,7 @@ Two behaviours are worth knowing:
 | `pre-compact` | Before context compaction, automatic or `/compact` | no |
 | `turn-end` | After the final assistant message of a prompt | no — a failure reopens the turn |
 | `subagent-end` | When a delegated subagent run finishes | no |
+| `notification` | Fires when Nanocoder would send a desktop notification (tool approval, questions, finished runs, daemon CI events) | no |
 
 `user-prompt-submit` fires for chat prompts only. A slash command (`/compact`) and a `!` bash passthrough (`!ls`) are local actions that never reach the model, and prefixing either one would break the routing that recognises it. Neither fires the hook, and neither consumes buffered context — it stays queued for the next prompt that actually goes to the model. Leading whitespace makes no difference: `  /compact` is still a slash command.
 
@@ -155,6 +162,9 @@ Each hook is run with the relevant context in its environment. Nothing is passed
 | `NANOCODER_FILES_CHANGED_JSON` | `turn-end` | The same paths as a JSON array, for the rare path containing a newline (which the newline-separated form cannot represent unambiguously). Omitted when the list is too large for the hook environment limit |
 | `NANOCODER_SUBAGENT_NAME` | `subagent-end` | The subagent that finished, e.g. `explore` |
 | `NANOCODER_SUBAGENT_SUCCESS` | `subagent-end` | `true` if the delegated run completed, `false` if it failed |
+| `NANOCODER_NOTIFICATION_TYPE` | `notification` | One of `toolConfirmation`, `questionPrompt`, `generationComplete`, `triggeredRunComplete`, `ciFailureDetected`, `ciInvestigationComplete` |
+| `NANOCODER_NOTIFICATION_TITLE` | `notification` | The notification title that would be shown |
+| `NANOCODER_NOTIFICATION_MESSAGE` | `notification` | The notification message/body |
 | `NANOCODER_HOOK_CONTEXT_TRUNCATED` | oversized hook context | `true` when a context value was truncated or omitted |
 
 To keep hook processes within operating-system launch limits,

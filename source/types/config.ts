@@ -271,6 +271,7 @@ export const HOOK_EVENTS = [
 	'pre-compact',
 	'turn-end',
 	'subagent-end',
+	'notification',
 ] as const;
 
 export type HookEvent = (typeof HOOK_EVENTS)[number];

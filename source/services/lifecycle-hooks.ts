@@ -60,6 +60,12 @@ export interface HookContext {
 	subagentName?: string;
 	/** Whether the subagent's delegated run completed without error. */
 	subagentSuccess?: boolean;
+	/** Notification type for `notification` event hooks. */
+	notificationType?: string;
+	/** Notification title for `notification` event hooks. */
+	notificationTitle?: string;
+	/** Notification message for `notification` event hooks. */
+	notificationMessage?: string;
 }
 
 export interface HookOutcome {
@@ -303,11 +309,22 @@ function hookLabel(hook: HookDefinition): string {
  */
 function appliesTo(hook: HookDefinition, context: HookContext): boolean {
 	const {toolName} = context;
+	// For tool events, matchTools filters by tool name.
 	if (hook.matchTools && toolName && !hook.matchTools.includes(toolName)) {
 		return false;
 	}
+	// For notification events (no toolName but has notificationType), reuse matchTools
+	// to filter by notification type (per issue: "matcher matches the notification type").
+	if (
+		hook.matchTools &&
+		!toolName &&
+		context.notificationType &&
+		!hook.matchTools.includes(context.notificationType)
+	) {
+		return false;
+	}
 
-	// Non-tool event: no file exists to match, so path scoping does not apply.
+	// Non-tool event (or notification): no file exists to match, so path scoping does not apply.
 	if (!hook.matchPaths || !toolName) return true;
 
 	const filePath = getToolFileArg(context.toolArgs);
@@ -477,6 +494,9 @@ function buildEnv(
 		'NANOCODER_FILES_CHANGED_JSON',
 		'NANOCODER_SUBAGENT_NAME',
 		'NANOCODER_SUBAGENT_SUCCESS',
+		'NANOCODER_NOTIFICATION_TYPE',
+		'NANOCODER_NOTIFICATION_TITLE',
+		'NANOCODER_NOTIFICATION_MESSAGE',
 		'NANOCODER_HOOK_CONTEXT_TRUNCATED',
 	] as const) {
 		delete env[key];
@@ -548,6 +568,18 @@ function buildEnv(
 	}
 	if (context.subagentSuccess !== undefined) {
 		env.NANOCODER_SUBAGENT_SUCCESS = context.subagentSuccess ? 'true' : 'false';
+	}
+	if (context.notificationType !== undefined) {
+		contextTruncated ||= String(context.notificationType).length > MAX_HOOK_ENV_VALUE_CHARS;
+		env.NANOCODER_NOTIFICATION_TYPE = truncateHookEnvValue(String(context.notificationType));
+	}
+	if (context.notificationTitle !== undefined) {
+		contextTruncated ||= context.notificationTitle.length > MAX_HOOK_ENV_VALUE_CHARS;
+		env.NANOCODER_NOTIFICATION_TITLE = truncateHookEnvValue(context.notificationTitle);
+	}
+	if (context.notificationMessage !== undefined) {
+		contextTruncated ||= context.notificationMessage.length > MAX_HOOK_ENV_VALUE_CHARS;
+		env.NANOCODER_NOTIFICATION_MESSAGE = truncateHookEnvValue(context.notificationMessage);
 	}
 	if (contextTruncated) env.NANOCODER_HOOK_CONTEXT_TRUNCATED = 'true';
 

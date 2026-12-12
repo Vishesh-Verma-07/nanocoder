@@ -4,6 +4,7 @@ import {basename, dirname, join} from 'path';
 import {fileURLToPath} from 'url';
 import type {NotificationsConfig} from '@/types/config';
 import {notifyInfo} from '@/utils/message-queue-core';
+import {runLifecycleHooks} from './lifecycle-hooks';
 
 export type NotificationEvent =
 	| 'toolConfirmation'
@@ -260,6 +261,21 @@ function sendNativeNotification(title: string, message: string): void {
 }
 
 export function sendNotification(event: NotificationEvent): void {
+	const custom = _config.customMessages?.[event];
+	const projectName = basename(process.cwd());
+	const title = custom?.title ?? EVENT_MESSAGES[event].title(projectName);
+	const message = custom?.message ?? EVENT_MESSAGES[event].message;
+
+	// Fire notification lifecycle hooks (background, non-blocking).
+	// Runs regardless of desktop notification settings.
+	void runLifecycleHooks('notification', {
+		notificationType: event,
+		notificationTitle: title,
+		notificationMessage: message,
+	}).catch(() => {
+		// runLifecycleHooks already logs; swallow any unexpected errors.
+	});
+
 	if (!_config.enabled) {
 		return;
 	}
@@ -267,11 +283,6 @@ export function sendNotification(event: NotificationEvent): void {
 	if (!_config.events?.[event]) {
 		return;
 	}
-
-	const custom = _config.customMessages?.[event];
-	const projectName = basename(process.cwd());
-	const title = custom?.title ?? EVENT_MESSAGES[event].title(projectName);
-	const message = custom?.message ?? EVENT_MESSAGES[event].message;
 
 	// Daemon-side observability: the daemon redirects stdout to its log,
 	// so this lets `nanocoder daemon logs` confirm whether a notification
